@@ -73,6 +73,103 @@
       }
     } catch (err) {}
   }, true);
+
+  /* Spotify, Apple Music, and Amazon Music taps. Capture phase; never preventDefault,
+     so the store or app still opens. Event names: spotify-<slug>, apple-<slug>, amazon-<slug>.
+     Referrer is the current page path, matching score-download counts. */
+  function kebabSlug(text) {
+    return String(text || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  }
+
+  function storePrefix(host) {
+    if (host === "open.spotify.com") return "spotify";
+    if (host === "music.apple.com") return "apple";
+    if (host === "music.amazon.com") return "amazon";
+    return "";
+  }
+
+  function isArtistPath(pathname) {
+    var path = String(pathname || "").toLowerCase();
+    return path.indexOf("/artist/") !== -1 || path.indexOf("/artists/") !== -1;
+  }
+
+  function isAlbumPath(pathname) {
+    var path = String(pathname || "").toLowerCase();
+    return path.indexOf("/album/") !== -1 || path.indexOf("/albums/") !== -1;
+  }
+
+  function genericStoreLabel(slug) {
+    return !slug ||
+      slug === "spotify" || slug === "apple" || slug === "amazon" ||
+      slug === "apple-music" || slug === "amazon-music" ||
+      slug === "listen-on-spotify" || slug === "listen-on-apple-music" ||
+      slug === "listen-on-amazon-music";
+  }
+
+  function albumNameSlug() {
+    var heading = document.querySelector("h1");
+    var fromHeading = kebabSlug(heading && heading.textContent);
+    if (fromHeading) return fromHeading;
+    return kebabSlug(document.title);
+  }
+
+  function storeSlug(a, url) {
+    var li = a.closest ? a.closest("li") : null;
+    if (li) {
+      var trackList = li.closest ? li.closest("ol.tracks, ul.tracks, .tracks") : null;
+      var trackName = li.querySelector ? li.querySelector(".track-name") : null;
+      if (trackList && trackName) {
+        var fromTrack = kebabSlug(trackName.textContent);
+        if (fromTrack) return fromTrack;
+      }
+    }
+    var fromAria = kebabSlug(a.getAttribute("aria-label"));
+    if (fromAria) return fromAria;
+    if (isArtistPath(url.pathname)) return "artist";
+    var fromText = kebabSlug(a.textContent);
+    if (!genericStoreLabel(fromText)) return fromText;
+    if (isAlbumPath(url.pathname)) {
+      var fromAlbum = albumNameSlug();
+      if (fromAlbum) return fromAlbum;
+    }
+    if (fromText) return fromText;
+    var img = a.querySelector ? a.querySelector("img[alt]") : null;
+    var fromAlt = kebabSlug(img && img.getAttribute("alt"));
+    if (!genericStoreLabel(fromAlt)) return fromAlt;
+    var albumFallback = albumNameSlug();
+    if (albumFallback) return albumFallback;
+    return "artist";
+  }
+
+  function countStoreTap(event) {
+    if (event.type === "auxclick" && event.button !== 1) return;
+    if (event.type === "click" && event.button === 1) return;
+    var a = event.target && event.target.closest ? event.target.closest("a[href]") : null;
+    if (!a) return;
+    var url;
+    try { url = new URL(a.getAttribute("href"), location.href); } catch (err) { return; }
+    var prefix = storePrefix(url.hostname.toLowerCase());
+    if (!prefix) return;
+    var slug = storeSlug(a, url);
+    if (!slug) return;
+    var name = prefix + "-" + slug;
+    try {
+      if (window.goatcounter && typeof window.goatcounter.count === "function") {
+        window.goatcounter.count({
+          path: name,
+          title: name,
+          referrer: window.location.pathname,
+          event: true
+        });
+      }
+    } catch (err) {}
+  }
+
+  document.addEventListener("click", countStoreTap, true);
+  document.addEventListener("auxclick", countStoreTap, true);
 })();
 
 /* Site menu. Same destinations on every page: About, Scores, Subscribe, then the eight albums.
